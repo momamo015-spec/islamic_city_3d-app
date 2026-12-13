@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>المدينة الإسلامية التاريخية ثلاثية الأبعاد</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Cairo', 'Inter', sans-serif;
+      background: #1a1410;
+      color: #f8f1e5;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .glass-panel {
+      background: rgba(24, 18, 13, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(212, 168, 83, 0.35);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .gold-text { color: #e6be6a; }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      width: 10px; height: 10px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      border: 2px solid rgba(255, 245, 225, 0.85);
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+      z-index: 20;
+    }
+    #crosshair.active {
+      transform: translate(-50%, -50%) scale(1.65);
+      border-color: #f0c465;
+      background: rgba(240, 196, 101, 0.35);
+    }
+
+    input[type="range"] {
+      accent-color: #d4a853;
+    }
+
+    #joystick-zone {
+      position: fixed; bottom: 20px; right: 20px;
+      width: 116px; height: 116px;
+      border-radius: 50%;
+      background: rgba(24, 18, 13, 0.55);
+      border: 2px solid rgba(212, 168, 83, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      touch-action: none;
+      z-index: 25;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #joystick-knob {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #f0c465, #b8842c);
+      border: 2px solid rgba(255, 245, 220, 0.8);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+      pointer-events: none;
+      transform: translate(0px, 0px);
+      transition: transform 0.06s linear;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <!-- Top HUD Bar -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+      <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 text-lg">
+        🕌
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold leading-tight gold-text">المدينة الإسلامية التاريخية</h1>
+        <p id="location-label" class="text-[11px] sm:text-xs text-amber-100/80">ساحة المسجد المركزية (الصحن)</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      <div class="glass-panel rounded-xl px-3 py-2 flex items-center gap-2.5 text-xs">
+        <span class="text-amber-200 font-semibold whitespace-nowrap">☀️ الإضاءة:</span>
+        <input id="sun-slider" type="range" min="15" max="165" value="58" class="w-20 sm:w-28 cursor-pointer" title="تغيير زاوية الشمس" />
+        <span id="time-label" class="text-amber-100/90 font-semibold min-w-[46px] text-center">الضحى</span>
+      </div>
+
+      <button id="audio-btn" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold hover:bg-amber-500/20 transition flex items-center gap-1.5 cursor-pointer">
+        <span id="audio-icon">🔇</span>
+        <span class="hidden sm:inline">الصوت</span>
+      </button>
+
+      <button id="help-btn" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold hover:bg-amber-500/20 transition cursor-pointer">
+        ❔ التحكم
+      </button>
+    </div>
+  </header>
+
+  <!-- Quick Teleport Locations (Horizontal strip on mobile, vertical on desktop) -->
+  <nav class="fixed top-[4.6rem] sm:top-20 left-3 right-3 sm:left-auto sm:right-3 z-20 flex flex-row sm:flex-col gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto pb-1">
+    <button data-tp="courtyard" class="tp-btn glass-panel rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-amber-500/25 transition text-right whitespace-nowrap shrink-0 cursor-pointer">🏛️ ساحة المسجد</button>
+    <button data-tp="prayerhall" class="tp-btn glass-panel rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-amber-500/25 transition text-right whitespace-nowrap shrink-0 cursor-pointer">🕌 داخل المسجد</button>
+    <button data-tp="souq" class="tp-btn glass-panel rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-amber-500/25 transition text-right whitespace-nowrap shrink-0 cursor-pointer">🏮 السوق التقليدي</button>
+    <button data-tp="alley" class="tp-btn glass-panel rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-amber-500/25 transition text-right whitespace-nowrap shrink-0 cursor-pointer">🏘️ الزقاق الضيق</button>
+    <button data-tp="house" class="tp-btn glass-panel rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-amber-500/25 transition text-right whitespace-nowrap shrink-0 cursor-pointer">🚪 دار التاجر</button>
+  </nav>
+
+  <!-- Interaction Prompt -->
+  <div id="interact-prompt" class="fixed bottom-24 sm:bottom-12 left-1/2 -translate-x-1/2 z-30 hidden pointer-events-auto">
+    <button id="interact-action-btn" class="glass-panel rounded-2xl px-5 py-2.5 flex items-center gap-3 border-amber-400/60 hover:bg-amber-500/25 transition cursor-pointer">
+      <span class="px-2 py-0.5 rounded-md bg-amber-400 text-stone-950 font-extrabold text-xs">E</span>
+      <span id="interact-text" class="text-sm font-bold text-amber-50">تفاعل</span>
+    </button>
+  </div>
+
+  <!-- Info Toast -->
+  <div id="info-card" class="fixed bottom-36 sm:bottom-24 left-1/2 -translate-x-1/2 z-30 hidden max-w-md w-[90%] pointer-events-auto">
+    <div class="glass-panel rounded-2xl p-4 border-amber-400/50">
+      <div class="flex items-start justify-between gap-2 mb-1">
+        <h3 id="info-title" class="text-sm font-bold gold-text"></h3>
+        <button id="info-close" class="text-amber-200/70 hover:text-white text-sm leading-none cursor-pointer">✕</button>
+      </div>
+      <p id="info-desc" class="text-xs leading-relaxed text-amber-50/90"></p>
+    </div>
+  </div>
+
+  <!-- Mobile Virtual Analog Joystick & Look Hint -->
+  <div id="joystick-zone" class="sm:hidden">
+    <div id="joystick-knob"></div>
+  </div>
+  <div class="fixed bottom-5 left-3 z-20 sm:hidden glass-panel rounded-xl px-2.5 py-1.5 text-[10px] text-amber-100/85 pointer-events-none">
+    اسحب الشاشة للالتفات • انقر على أي باب أو فانوس للتفاعل
+  </div>
+
+  <!-- Desktop Navigation Hint -->
+  <div class="fixed bottom-3 left-3 z-20 hidden sm:flex items-center gap-2 glass-panel rounded-xl px-3 py-1.5 text-[11px] text-amber-100/80 pointer-events-none">
+    <span>انقر على المشهد للتجول الحر (WASD / الأسهم)</span>
+    <span class="text-amber-400">•</span>
+    <span><strong class="text-amber-300">E</strong> أو النقر للتفاعل مع الأبواب والمعالم</span>
+    <span class="text-amber-400">•</span>
+    <span><strong class="text-amber-300">ESC</strong> لتحرير المؤشر</span>
+  </div>
+
+  <!-- Controls / Welcome Modal -->
+  <div id="help-modal" class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-3xl max-w-lg w-full p-6 border-amber-400/50">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-extrabold gold-text">مرحباً بك في المدينة الإسلامية التاريخية</h2>
+        <button id="close-help-top" class="text-amber-200/70 hover:text-white text-lg cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs sm:text-sm text-amber-50/90 leading-relaxed mb-4">
+        استكشف ساحة المسجد المركزية والنافورة، وتجوّل في الأزقة الضيقة والأسواق التقليدية، وافتح أبواب المسجد والبيوت التراثية للدخول إليها.
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs mb-5">
+        <div class="bg-white/5 rounded-xl p-3 border border-amber-400/20">
+          <div class="font-bold gold-text mb-1">🚶 الحركة والتصفح الحر</div>
+          <p class="text-amber-100/80">استخدم مفاتيح <strong>W A S D</strong> أو الأسهم للمشي، وحرّك الفأرة (أو اسحب بالإصبع) للالتفات.</p>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3 border border-amber-400/20">
+          <div class="font-bold gold-text mb-1">🚪 التفاعل مع الأبواب</div>
+          <p class="text-amber-100/80">وجّه المؤشر نحو أي باب خشبي أو معلم واضغط <strong>E</strong> أو انقر لفتحه والدخول.</p>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3 border border-amber-400/20">
+          <div class="font-bold gold-text mb-1">☀️ الإضاءة النهارية</div>
+          <p class="text-amber-100/80">حرّك شريط الإضاءة بالأعلى لتغيير زاوية الشمس والظلال الناعمة وتوهّج الجدران.</p>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3 border border-amber-400/20">
+          <div class="font-bold gold-text mb-1">🧭 الانتقال السريع</div>
+          <p class="text-amber-100/80">استخدم القائمة الجانبية للانتقال المباشر بين الصحن، المسجد، السوق، الزقاق، ودار التاجر.</p>
+        </div>
+      </div>
+      <button id="start-explore-btn" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-stone-950 font-extrabold text-sm transition shadow-lg cursor-pointer">
+        ابدأ التجول الآن
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      function makeCanvas(w, h) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      }
+
+      function createLimestoneTexture(baseHex, veinHex, noiseAmt) {
+        const c = makeCanvas(256, 256);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 256, 256);
+
+        ctx.strokeStyle = veinHex;
+        ctx.lineWidth = 2;
+        const rows = 4;
+        const rowH = 256 / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(256, y);
+          ctx.stroke();
+          const offset = (r % 2) * 64;
+          for (let x = offset; x < 256; x += 128) {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + rowH);
+            ctx.stroke();
+          }
+        }
+
+        for (let i = 0; i < 1800; i++) {
+          const x = Math.random() * 256;
+          const y = Math.random() * 256;
+          ctx.fillStyle = Math.random() > 0.5
+            ? `rgba(255,255,255,${noiseAmt})`
+            : `rgba(80,55,30,${noiseAmt})`;
+          ctx.fillRect(x, y, 2, 2);
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createCourtyardTileTexture() {
+        const c = makeCanvas(256, 256);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#e7dcc8';
+        ctx.fillRect(0, 0, 256, 256);
+
+        ctx.strokeStyle = '#b99d73';
+        ctx.lineWidth = 2;
+        const step = 64;
+        for (let y = 0; y < 256; y += step) {
+          for (let x = 0; x < 256; x += step) {
+            ctx.strokeRect(x, y, step, step);
+            const cx = x + step / 2;
+            const cy = y + step / 2;
+            ctx.fillStyle = '#d7c3a1';
+            ctx.beginPath();
+            ctx.moveTo(cx, y + 8);
+            ctx.lineTo(x + step - 8, cy);
+            ctx.lineTo(cx, y + step - 8);
+            ctx.lineTo(x + 8, cy);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#9a7b52';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(14, 14);
+        return tex;
+      }
+
+      function createArabesqueTileTexture() {
+        const c = makeCanvas(256, 256);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1b4958';
+        ctx.fillRect(0, 0, 256, 256);
+
+        const size = 64;
+        for (let y = 0; y < 256; y += size) {
+          for (let x = 0; x < 256; x += size) {
+            const cx = x + size / 2;
+            const cy = y + size / 2;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.fillStyle = '#d9b15f';
+            ctx.fillRect(-16, -16, 32, 32);
+            ctx.rotate(Math.PI / 4);
+            ctx.fillRect(-16, -16, 32, 32);
+
+            ctx.fillStyle = '#297282';
+            ctx.beginPath();
+            ctx.arc(0, 0, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#f3e3bd';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, 24, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createWoodDoorTexture() {
+        const c = makeCanvas(256, 512);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#5c381e';
+        ctx.fillRect(0, 0, 256, 512);
+
+        ctx.strokeStyle = '#382010';
+        ctx.lineWidth = 3;
+        for (let x = 32; x < 256; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, 512);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#a4773e';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(20, 24, 216, 200);
+        ctx.strokeRect(20, 248, 216, 240);
+
+        ctx.save();
+        ctx.translate(128, 124);
+        ctx.strokeStyle = '#d4a853';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-42, -42, 84, 84);
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-42, -42, 84, 84);
+        ctx.restore();
+
+        ctx.fillStyle = '#d4a853';
+        for (let y = 280; y <= 460; y += 60) {
+          for (let x = 44; x <= 212; x += 56) {
+            ctx.beginPath();
+            ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createCarpetTexture(primary, secondary) {
+        const c = makeCanvas(256, 256);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = primary;
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = '#e5c172';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(12, 12, 232, 232);
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(26, 26, 204, 204);
+
+        ctx.fillStyle = '#f0d89d';
+        ctx.beginPath();
+        ctx.moveTo(128, 56);
+        ctx.lineTo(188, 128);
+        ctx.lineTo(128, 200);
+        ctx.lineTo(68, 128);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = primary;
+        ctx.beginPath();
+        ctx.arc(128, 128, 22, 0, Math.PI * 2);
+        ctx.fill();
+        return new THREE.CanvasTexture(c);
+      }
+
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#cce2f2');
+      scene.fog = new THREE.FogExp2('#e4d5be', 0.0085);
+
+      const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 240);
+      const PLAYER_HEIGHT = 1.75;
+      camera.position.set(0, PLAYER_HEIGHT, 13.5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      container.appendChild(renderer.domElement);
+
+      const hemiLight = new THREE.HemisphereLight('#b8dcff', '#c99c6b', 0.85);
+      hemiLight.position.set(0, 40, 0);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight('#fff1d6', 1.65);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 140;
+      const d = 46;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      const bounceLight = new THREE.DirectionalLight('#ffd7a8', 0.32);
+      bounceLight.position.set(-20, 12, -25);
+      scene.add(bounceLight);
+
+      function updateSunFromSlider(deg) {
+        const rad = THREE.MathUtils.degToRad(deg);
+        const radius = 55;
+        sunLight.position.set(
+          Math.cos(rad) * radius,
+          Math.sin(rad) * radius,
+          24
+        );
+        const elev = Math.sin(rad);
+        if (elev < 0.35) {
+          sunLight.color.set('#ffba75');
+          sunLight.intensity = 1.25;
+          hemiLight.intensity = 0.65;
+          scene.background.set('#e8b88a');
+          scene.fog.color.set('#e3b488');
+        } else if (elev < 0.7) {
+          sunLight.color.set('#ffebd0');
+          sunLight.intensity = 1.6;
+          hemiLight.intensity = 0.85;
+          scene.background.set('#c8e1f5');
+          scene.fog.color.set('#e4d5be');
+        } else {
+          sunLight.color.set('#fff9ed');
+          sunLight.intensity = 1.85;
+          hemiLight.intensity = 0.95;
+          scene.background.set('#b9dcf7');
+          scene.fog.color.set('#e8decb');
+        }
+
+        const timeLabel = document.getElementById('time-label');
+        if (deg < 40) timeLabel.textContent = 'الصباح';
+        else if (deg < 75) timeLabel.textContent = 'الضحى';
+        else if (deg < 110) timeLabel.textContent = 'الظهر';
+        else if (deg < 140) timeLabel.textContent = 'العصر';
+        else timeLabel.textContent = 'الغروب';
+      }
+      updateSunFromSlider(58);
+
+      const limestoneTex = createLimestoneTexture('#e6d5b8', '#cbb593', 0.035);
+      limestoneTex.repeat.set(3, 2);
+      const mudBrickTex = createLimestoneTexture('#d6b992', '#b8966b', 0.05);
+      mudBrickTex.repeat.set(2, 2);
+      const courtyardTex = createCourtyardTileTexture();
+      const arabesqueTex = createArabesqueTileTexture();
+      arabesqueTex.repeat.set(4, 1);
+      const doorTex = createWoodDoorTexture();
+
+      const matLimestone = new THREE.MeshStandardMaterial({ map: limestoneTex, roughness: 0.84, metalness: 0.04 });
+      const matMudBrick = new THREE.MeshStandardMaterial({ map: mudBrickTex, roughness: 0.9, metalness: 0.02 });
+      const matTerracotta = new THREE.MeshStandardMaterial({ color: '#a85b3a', roughness: 0.78 });
+      const matWhiteMarble = new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.35, metalness: 0.05 });
+      const matDarkWood = new THREE.MeshStandardMaterial({ color: '#4d2f18', roughness: 0.75 });
+      const matGold = new THREE.MeshStandardMaterial({ color: '#d9b153', roughness: 0.3, metalness: 0.85 });
+      const matArabesque = new THREE.MeshStandardMaterial({ map: arabesqueTex, roughness: 0.5, metalness: 0.1 });
+      const matDoor = new THREE.MeshStandardMaterial({ map: doorTex, roughness: 0.68, metalness: 0.08 });
+
+      const colliders = [];
+      const interactables = [];
+
+      function addCollider(x, z, w, d) {
+        const box = {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          active: true
+        };
+        colliders.push(box);
+        return box;
+      }
+
+      function makeBox(w, h, d, mat, x, y, z, cast = true, receive = true) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.castShadow = cast;
+        m.receiveShadow = receive;
+        scene.add(m);
+        return m;
+      }
+
+      const sandGround = new THREE.Mesh(
+        new THREE.PlaneGeometry(180, 180),
+        new THREE.MeshStandardMaterial({ color: '#d8c29e', roughness: 0.95 })
+      );
+      sandGround.rotation.x = -Math.PI / 2;
+      sandGround.receiveShadow = true;
+      scene.add(sandGround);
+
+      const courtyardFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 34),
+        new THREE.MeshStandardMaterial({ map: courtyardTex, roughness: 0.65 })
+      );
+      courtyardFloor.rotation.x = -Math.PI / 2;
+      courtyardFloor.position.y = 0.015;
+      courtyardFloor.receiveShadow = true;
+      scene.add(courtyardFloor);
+
+      function createIslamicArchway(x, y, z, rotY, width, height, depth, pillarMat, archMat) {
+        const group = new THREE.Group();
+        group.position.set(x, y, z);
+        group.rotation.y = rotY;
+
+        const pillarW = 0.55;
+        const pillarH = height * 0.62;
+        const span = width - pillarW * 2;
+
+        const pGeo = new THREE.BoxGeometry(pillarW, pillarH, depth);
+        const pL = new THREE.Mesh(pGeo, pillarMat);
+        pL.position.set(-width / 2 + pillarW / 2, pillarH / 2, 0);
+        pL.castShadow = pL.receiveShadow = true;
+        group.add(pL);
+
+        const pR = new THREE.Mesh(pGeo, pillarMat);
+        pR.position.set(width / 2 - pillarW / 2, pillarH / 2, 0);
+        pR.castShadow = pR.receiveShadow = true;
+        group.add(pR);
+
+        const segments = 9;
+        const radius = span / 2 + 0.1;
+        for (let i = 0; i < segments; i++) {
+          const a = (i / (segments - 1)) * Math.PI;
+          const vx = Math.cos(a) * radius;
+          const vy = pillarH + Math.sin(a) * (height * 0.28);
+          const voussoir = new THREE.Mesh(
+            new THREE.BoxGeometry(0.45, 0.42, depth + 0.04),
+            i % 2 === 0 ? archMat : matTerracotta
+          );
+          voussoir.position.set(vx, vy, 0);
+          voussoir.rotation.z = a - Math.PI / 2;
+          voussoir.castShadow = voussoir.receiveShadow = true;
+          group.add(voussoir);
+        }
+
+        const topBeam = new THREE.Mesh(
+          new THREE.BoxGeometry(width, height * 0.14, depth),
+          pillarMat
+        );
+        topBeam.position.set(0, height - (height * 0.07), 0);
+        topBeam.castShadow = topBeam.receiveShadow = true;
+        group.add(topBeam);
+
+        scene.add(group);
+        return group;
+      }
+
+      function createInteractiveDoor(x, z, rotY, title, desc, w = 1.9, h = 3.1) {
+        const pivot = new THREE.Group();
+        pivot.position.set(x, 0, z);
+        pivot.rotation.y = rotY;
+
+        const frameGroup = new THREE.Group();
+        frameGroup.position.set(x, 0, z);
+        frameGroup.rotation.y = rotY;
+        const postGeo = new THREE.BoxGeometry(0.22, h + 0.2, 0.45);
+        const postL = new THREE.Mesh(postGeo, matDarkWood);
+        postL.position.set(-w / 2 - 0.1, (h + 0.2) / 2, 0);
+        const postR = new THREE.Mesh(postGeo, matDarkWood);
+        postR.position.set(w / 2 + 0.1, (h + 0.2) / 2, 0);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.44, 0.28, 0.5), matDarkWood);
+        lintel.position.set(0, h + 0.25, 0);
+        frameGroup.add(postL, postR, lintel);
+        scene.add(frameGroup);
+
+        const hinge = new THREE.Group();
+        hinge.position.set(-w / 2, 0, 0);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), matDoor);
+        leaf.position.set(w / 2, h / 2, 0);
+        leaf.castShadow = leaf.receiveShadow = true;
+
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 16), matGold);
+        handle.position.set(w - 0.28, h * 0.46, 0.1);
+        leaf.add(handle);
+
+        hinge.add(leaf);
+        pivot.add(hinge);
+        scene.add(pivot);
+
+        const isZAligned = Math.abs(Math.sin(rotY)) > 0.5;
+        const doorCollider = addCollider(x, z, isZAligned ? 0.5 : w, isZAligned ? w : 0.5);
+
+        const doorObj = {
+          hinge,
+          isOpen: false,
+          targetAngle: 0,
+          currentAngle: 0,
+          collider: doorCollider,
+          title,
+          desc
+        };
+
+        interactables.push({
+          mesh: leaf,
+          type: 'door',
+          label: `فتح / إغلاق: ${title}`,
+          doorData: doorObj
+        });
+
+        return doorObj;
+      }
+
+      // Fountain
+      const fountainGroup = new THREE.Group();
+      fountainGroup.position.set(0, 0, 0);
+
+      const basinBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.4, 3.6, 0.75, 8),
+        matWhiteMarble
+      );
+      basinBase.position.y = 0.375;
+      basinBase.castShadow = basinBase.receiveShadow = true;
+      fountainGroup.add(basinBase);
+
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: '#2c8fa3',
+        roughness: 0.12,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.85
+      });
+      const waterMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 2.95, 0.1, 8), waterMat);
+      waterMesh.position.y = 0.68;
+      fountainGroup.add(waterMesh);
+
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 1.55, 12), matWhiteMarble);
+      ped.position.y = 1.1;
+      ped.castShadow = true;
+      fountainGroup.add(ped);
+
+      const upperBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.35, 0.35, 12), matWhiteMarble);
+      upperBowl.position.y = 1.9;
+      upperBowl.castShadow = true;
+      fountainGroup.add(upperBowl);
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const cx = Math.cos(a) * 3.15;
+        const cz = Math.sin(a) * 3.15;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.2, 10), matWhiteMarble);
+        col.position.set(cx, 2.35, cz);
+        col.castShadow = true;
+        fountainGroup.add(col);
+      }
+      const canopyBase = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.55, 0.35, 8), matDarkWood);
+      canopyBase.position.y = 4.05;
+      canopyBase.castShadow = true;
+      fountainGroup.add(canopyBase);
+
+      const canopyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(2.4, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        matTerracotta
+      );
+      canopyDome.position.y = 4.2;
+      canopyDome.castShadow = true;
+      fountainGroup.add(canopyDome);
+
+      const fountainFinial = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.7, 8), matGold);
+      fountainFinial.position.y = 6.9;
+      fountainGroup.add(fountainFinial);
+
+      let fountainFlowing = true;
+      const jetDrops = [];
+      const dropGeo = new THREE.SphereGeometry(0.06, 6, 6);
+      const dropMat = new THREE.MeshBasicMaterial({ color: '#cbeeff', transparent: true, opacity: 0.78 });
+      for (let i = 0; i < 28; i++) {
+        const drop = new THREE.Mesh(dropGeo, dropMat);
+        drop.userData = {
+          angle: (i / 28) * Math.PI * 2,
+          phase: Math.random() * Math.PI * 2,
+          speed: 2.2 + Math.random() * 1.2
+        };
+        fountainGroup.add(drop);
+        jetDrops.push(drop);
+      }
+
+      scene.add(fountainGroup);
+      addCollider(0, 0, 6.8, 6.8);
+
+      interactables.push({
+        mesh: basinBase,
+        type: 'info',
+        label: 'تفحص النافورة (الميضأة)',
+        title: 'الميضأة المركزية',
+        desc: 'نافورة رخامية مثمّنة الأضلاع تتوسط صحن المسجد، تظلّلها قبة خشبية محمولة على ثمانية أعمدة، وتُستخدم للوضوء وتلطيف هواء الساحة.'
+      });
+
+      // Prayer Hall
+      makeBox(34, 8.5, 1.0, matLimestone, 0, 4.25, -29);
+      addCollider(0, -29, 34, 1.2);
+      makeBox(1.0, 8.5, 12, matLimestone, -16.5, 4.25, -23);
+      addCollider(-16.5, -23, 1.2, 12);
+      makeBox(1.0, 8.5, 12, matLimestone, 16.5, 4.25, -23);
+      addCollider(16.5, -23, 1.2, 12);
+
+      makeBox(33.5, 1.2, 0.2, matArabesque, 0, 7.1, -16.8);
+
+      makeBox(14.0, 8.5, 1.0, matLimestone, -9.5, 4.25, -17);
+      addCollider(-9.5, -17, 14.0, 1.2);
+      makeBox(14.0, 8.5, 1.0, matLimestone, 9.5, 4.25, -17);
+      addCollider(9.5, -17, 14.0, 1.2);
+      makeBox(5.2, 3.8, 1.0, matLimestone, 0, 6.6, -17);
+
+      createInteractiveDoor(0, -17, 0, 'باب الحرم المسجدي', 'الباب الخشبي الرئيسي لقاعة الصلاة المزخرف بالنجوم الهندسية الإسلامية.', 2.4, 3.4);
+
+      makeBox(34, 0.7, 12.5, matLimestone, 0, 8.6, -23);
+      const domeDrum = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.4, 2.2, 16), matLimestone);
+      domeDrum.position.set(0, 9.9, -23);
+      domeDrum.castShadow = true;
+      scene.add(domeDrum);
+
+      const mainDome = new THREE.Mesh(
+        new THREE.SphereGeometry(5.1, 24, 18, 0, Math.PI * 2, 0, Math.PI / 2),
+        matWhiteMarble
+      );
+      mainDome.position.set(0, 11.0, -23);
+      mainDome.castShadow = true;
+      scene.add(mainDome);
+
+      const domeCrescent = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.3, 8), matGold);
+      domeCrescent.position.set(0, 16.6, -23);
+      scene.add(domeCrescent);
+
+      const prayerCarpet = new THREE.Mesh(
+        new THREE.PlaneGeometry(30, 10.5),
+        new THREE.MeshStandardMaterial({ map: createCarpetTexture('#7a1c1c', '#204e4a'), roughness: 0.9 })
+      );
+      prayerCarpet.rotation.x = -Math.PI / 2;
+      prayerCarpet.position.set(0, 0.03, -23);
+      prayerCarpet.receiveShadow = true;
+      scene.add(prayerCarpet);
+
+      const mihrab = makeBox(3.2, 4.8, 0.6, matArabesque, 0, 2.4, -28.3);
+      interactables.push({
+        mesh: mihrab,
+        type: 'info',
+        label: 'تفحص المحراب',
+        title: 'المحراب المزخرف',
+        desc: 'محراب مكسو بالزخارف الهندسية الإسلامية والقيشاني الفيروزي يحدد اتجاه القبلة داخل قاعة الصلاة.'
+      });
+
+      [-7, 0, 7].forEach((lx, idx) => {
+        const lamp = new THREE.PointLight('#ffbe6b', 1.1, 14);
+        lamp.position.set(lx, 4.2, -23);
+        scene.add(lamp);
+        const lanternMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), matGold);
+        lanternMesh.position.set(lx, 4.2, -23);
+        scene.add(lanternMesh);
+        interactables.push({
+          mesh: lanternMesh,
+          type: 'lamp',
+          lamp,
+          isOn: true,
+          label: `إطفاء / إشعال فانوس المسجد (${idx + 1})`,
+          title: 'فانوس نحاسي مذهّب',
+          desc: 'فانوس تقليدي معلّق بسلاسل نحاسية يضيء قاعة الصلاة بضوء دافئ.'
+        });
+      });
+
+      for (let z = -13; z <= 11; z += 4.8) {
+        createIslamicArchway(-14.5, 0, z, Math.PI / 2, 4.8, 5.2, 0.7, matLimestone, matWhiteMarble);
+        createIslamicArchway(14.5, 0, z, Math.PI / 2, 4.8, 5.2, 0.7, matLimestone, matWhiteMarble);
+      }
+      makeBox(3.5, 0.5, 30, matLimestone, -15.8, 5.3, -1);
+      makeBox(3.5, 0.5, 30, matLimestone, 15.8, 5.3, -1);
+
+      makeBox(0.8, 5.5, 11, matLimestone, -17.3, 2.75, -10.5);
+      addCollider(-17.3, -10.5, 1.0, 11);
+      makeBox(0.8, 5.5, 11, matLimestone, -17.3, 2.75, 8.5);
+      addCollider(-17.3, 8.5, 1.0, 11);
+
+      makeBox(0.8, 5.5, 11, matLimestone, 17.3, 2.75, -10.5);
+      addCollider(17.3, -10.5, 1.0, 11);
+      makeBox(0.8, 5.5, 11, matLimestone, 17.3, 2.75, 8.5);
+      addCollider(17.3, 8.5, 1.0, 11);
+
+      makeBox(14.5, 5.5, 1.0, matLimestone, -9.8, 2.75, 16.5);
+      addCollider(-9.8, 16.5, 14.5, 1.2);
+      makeBox(14.5, 5.5, 1.0, matLimestone, 9.8, 2.75, 16.5);
+      addCollider(9.8, 16.5, 14.5, 1.2);
+      createIslamicArchway(0, 0, 16.5, 0, 5.2, 6.2, 1.1, matLimestone, matWhiteMarble);
+
+      // Minaret
+      const minaretGroup = new THREE.Group();
+      minaretGroup.position.set(-15.5, 0, -16);
+      const minBase = new THREE.Mesh(new THREE.BoxGeometry(3.6, 12, 3.6), matLimestone);
+      minBase.position.y = 6;
+      minBase.castShadow = minBase.receiveShadow = true;
+      minaretGroup.add(minBase);
+
+      const minShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.55, 8.5, 8), matLimestone);
+      minShaft.position.y = 16.25;
+      minShaft.castShadow = true;
+      minaretGroup.add(minShaft);
+
+      const minBalcony = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.6, 0.7, 8), matArabesque);
+      minBalcony.position.y = 12.2;
+      minaretGroup.add(minBalcony);
+
+      const minCap = new THREE.Mesh(new THREE.SphereGeometry(1.35, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), matGold);
+      minCap.position.y = 20.5;
+      minaretGroup.add(minCap);
+
+      const minSpire = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.5, 8), matGold);
+      minSpire.position.y = 22.4;
+      minaretGroup.add(minSpire);
+
+      scene.add(minaretGroup);
+      addCollider(-15.5, -16, 3.8, 3.8);
+
+      interactables.push({
+        mesh: minBase,
+        type: 'info',
+        label: 'تفحص المئذنة',
+        title: 'المئذنة التاريخية',
+        desc: 'مئذنة حجرية مربعة القاعدة ترتفع بطابق مثمّن وشرفة مزخرفة، يعلوها هلال نحاسي مذهّب.'
+      });
+
+      // Traditional Souq
+      const souqFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.5, 28),
+        new THREE.MeshStandardMaterial({ map: createLimestoneTexture('#c6b191', '#9c8462', 0.06), roughness: 0.9 })
+      );
+      souqFloor.rotation.x = -Math.PI / 2;
+      souqFloor.position.set(0, 0.012, 30);
+      souqFloor.receiveShadow = true;
+      scene.add(souqFloor);
+
+      const awningColors = ['#9c3b2b', '#265c53', '#b87d2e', '#753348'];
+      for (let z = 19; z <= 40; z += 3.2) {
+        makeBox(8.2, 0.22, 0.24, matDarkWood, 0, 5.2, z);
+        const cloth = new THREE.Mesh(
+          new THREE.BoxGeometry(7.2, 0.06, 2.2),
+          new THREE.MeshStandardMaterial({ color: awningColors[Math.floor(z) % awningColors.length], roughness: 0.95 })
+        );
+        cloth.position.set(0, 5.05, z + 1.1);
+        cloth.rotation.x = 0.06;
+        cloth.castShadow = true;
+        scene.add(cloth);
+      }
+
+      function createSouqShop(x, z, side, shopTitle, shopDesc, carpetColor) {
+        makeBox(5.0, 5.8, 5.2, matMudBrick, x, 2.9, z);
+        addCollider(x, z, 5.0, 5.2);
+
+        const stallX = x + (side * -2.9);
+        const awning = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 0.08, 4.2),
+          new THREE.MeshStandardMaterial({ color: carpetColor, roughness: 0.85 })
+        );
+        awning.position.set(stallX, 3.1, z);
+        awning.rotation.z = side * 0.22;
+        awning.castShadow = true;
+        scene.add(awning);
+
+        const table = makeBox(1.1, 0.85, 3.4, matDarkWood, stallX, 0.425, z);
+        addCollider(stallX, z, 1.2, 3.5);
+
+        for (let i = -1; i <= 1; i++) {
+          const pot = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.26, 0.42, 10),
+            i === 0 ? matGold : matTerracotta
+          );
+          pot.position.set(stallX, 1.05, z + i * 0.9);
+          pot.castShadow = true;
+          scene.add(pot);
+        }
+
+        makeBox(0.35, 1.6, 2.0, matDarkWood, x + side * -2.55, 4.3, z);
+
+        interactables.push({
+          mesh: table,
+          type: 'info',
+          label: `تفحص ${shopTitle}`,
+          title: shopTitle,
+          desc: shopDesc
+        });
+      }
+
+      createSouqShop(-6.2, 22, -1, 'دكان العطار والتوابل', 'دكان تقليدي يعرض الأعشاب العطرية والبهارات الشرقية في أوانٍ نحاسية وفخارية.', '#a83c2b');
+      createSouqShop(6.2, 22, 1, 'دكان السجاد والمنسوجات', 'متجر للسجاد اليدوي والأقمشة الحريرية المعلقة تحت سقف السوق الخشبي.', '#235952');
+      createSouqShop(-6.2, 29, -1, 'ورشة النحاس والفوانيس', 'ورشة لصناعة الفوانيس النحاسية المزخرفة وأباريق القهوة العربية.', '#b87d2e');
+      createSouqShop(6.2, 29, 1, 'دكان الفخار والخزف', 'معروضات من الخزف المزجج والقلل الفخارية المصنوعة يدوياً.', '#753348');
+      createSouqShop(-6.2, 36, -1, 'مقهى القوافل الشعبي', 'استراحة تقليدية للمسافرين والتجار في نهاية السوق المسقوف.', '#4d6b3c');
+      createSouqShop(6.2, 36, 1, 'دكان الكتب والخط العربي', 'حجرة الوراقين لبيع المخطوطات وأدوات الخط العربي.', '#354f75');
+
+      // West Narrow Alley
+      const westAlleyFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(20, 4.6),
+        new THREE.MeshStandardMaterial({ map: createLimestoneTexture('#c9b594', '#a08a66', 0.05), roughness: 0.9 })
+      );
+      westAlleyFloor.rotation.x = -Math.PI / 2;
+      westAlleyFloor.position.set(-26, 0.012, -1);
+      westAlleyFloor.receiveShadow = true;
+      scene.add(westAlleyFloor);
+
+      makeBox(16, 6.8, 4.0, matMudBrick, -26, 3.4, -5.5);
+      addCollider(-26, -5.5, 16, 4.0);
+      makeBox(16, 7.2, 4.0, matLimestone, -26, 3.6, 3.5);
+      addCollider(-26, 3.5, 16, 4.0);
+
+      createIslamicArchway(-22, 0, -1, Math.PI / 2, 4.6, 4.8, 0.8, matMudBrick, matLimestone);
+      makeBox(1.8, 1.9, 2.2, matDarkWood, -27, 4.3, -3.1);
+
+      // East Alley & Interactive Merchant House
+      const eastAlleyFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 5.2),
+        new THREE.MeshStandardMaterial({ map: createLimestoneTexture('#cbb796', '#a08a66', 0.05), roughness: 0.9 })
+      );
+      eastAlleyFloor.rotation.x = -Math.PI / 2;
+      eastAlleyFloor.position.set(22, 0.012, -1);
+      eastAlleyFloor.receiveShadow = true;
+      scene.add(eastAlleyFloor);
+
+      const houseFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(8.5, 8.5),
+        new THREE.MeshStandardMaterial({ map: createCarpetTexture('#284b63', '#8c2f39'), roughness: 0.88 })
+      );
+      houseFloor.rotation.x = -Math.PI / 2;
+      houseFloor.position.set(28.5, 0.02, -1);
+      houseFloor.receiveShadow = true;
+      scene.add(houseFloor);
+
+      makeBox(0.7, 6.2, 9.0, matLimestone, 32.8, 3.1, -1);
+      addCollider(32.8, -1, 0.9, 9.0);
+      makeBox(9.0, 6.2, 0.7, matLimestone, 28.5, 3.1, -5.3);
+      addCollider(28.5, -5.3, 9.0, 0.9);
+      makeBox(9.0, 6.2, 0.7, matLimestone, 28.5, 3.1, 3.3);
+      addCollider(28.5, 3.3, 9.0, 0.9);
+
+      makeBox(0.7, 6.2, 3.3, matLimestone, 24.2, 3.1, -3.65);
+      addCollider(24.2, -3.65, 0.9, 3.3);
+      makeBox(0.7, 6.2, 3.3, matLimestone, 24.2, 3.1, 1.65);
+      addCollider(24.2, 1.65, 0.9, 3.3);
+      makeBox(0.7, 2.9, 2.2, matLimestone, 24.2, 4.75, -1);
+
+      makeBox(9.4, 0.5, 9.4, matMudBrick, 28.5, 6.3, -1);
+      makeBox(1.1, 1.7, 2.4, matDarkWood, 23.5, 4.5, -3.4);
+
+      createInteractiveDoor(24.2, -1, Math.PI / 2, 'باب دار التاجر', 'دار سكنية تراثية ذات ديوان مفروش بالسجاد الشرقي وفوانيس النحاس.', 1.9, 3.1);
+
+      makeBox(1.4, 0.55, 5.5, new THREE.MeshStandardMaterial({ color: '#8f2d2d', roughness: 0.9 }), 31.6, 0.275, -1);
+      addCollider(31.6, -1, 1.4, 5.5);
+      makeBox(1.2, 0.45, 2.0, matDarkWood, 28.5, 0.225, -1);
+      const houseLamp = new THREE.PointLight('#ffba66', 1.25, 11);
+      houseLamp.position.set(28.5, 3.6, -1);
+      scene.add(houseLamp);
+      const houseLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), matGold);
+      houseLantern.position.set(28.5, 3.6, -1);
+      scene.add(houseLantern);
+      interactables.push({
+        mesh: houseLantern,
+        type: 'lamp',
+        lamp: houseLamp,
+        isOn: true,
+        label: 'إطفاء / إشعال فانوس الديوان',
+        title: 'فانوس دار التاجر',
+        desc: 'فانوس نحاسي منقوش ينير مجلس الضيوف داخل دار التاجر.'
+      });
+
+      createInteractiveDoor(-22, -3.45, 0, 'باب بيت الضيافة', 'باب خشبي منقوش يؤدي إلى بيت الضيافة في الزقاق الغربي.', 1.6, 2.8);
+
+      function createPalmTree(x, z) {
+        const g = new THREE.Group();
+        g.position.set(x, 0, z);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 5.4, 8), matDarkWood);
+        trunk.position.y = 2.7;
+        trunk.castShadow = true;
+        g.add(trunk);
+
+        const leafMat = new THREE.MeshStandardMaterial({ color: '#426b36', roughness: 0.8 });
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2;
+          const frond = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 2.4), leafMat);
+          frond.position.set(Math.cos(a) * 1.0, 5.45, Math.sin(a) * 1.0);
+          frond.rotation.y = -a + Math.PI / 2;
+          frond.rotation.x = 0.35;
+          frond.castShadow = true;
+          g.add(frond);
+        }
+        scene.add(g);
+        addCollider(x, z, 0.7, 0.7);
+      }
+      createPalmTree(-10.5, -11.5);
+      createPalmTree(10.5, -11.5);
+      createPalmTree(-10.5, 11.5);
+      createPalmTree(10.5, 11.5);
+
+      // Web Audio
+      let audioCtx = null;
+      let audioEnabled = false;
+      let fountainGain = null;
+
+      function initAudio() {
+        if (audioCtx) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        audioCtx = new AudioContext();
+
+        const bufferSize = audioCtx.sampleRate * 2;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 950;
+        filter.Q.value = 0.7;
+
+        fountainGain = audioCtx.createGain();
+        fountainGain.gain.value = 0;
+
+        noise.connect(filter);
+        filter.connect(fountainGain);
+        fountainGain.connect(audioCtx.destination);
+        noise.start();
+      }
+
+      function playDoorSound(opening) {
+        if (!audioEnabled || !audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(opening ? 130 : 185, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(opening ? 210 : 95, audioCtx.currentTime + 0.25);
+        gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.28);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+      }
+
+      const audioBtn = document.getElementById('audio-btn');
+      const audioIcon = document.getElementById('audio-icon');
+      audioBtn.addEventListener('click', () => {
+        initAudio();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        audioEnabled = !audioEnabled;
+        audioIcon.textContent = audioEnabled ? '🔊' : '🔇';
+        if (fountainGain) fountainGain.gain.value = audioEnabled ? 0.04 : 0;
+      });
+
+      // Navigation & Controls
+      let yaw = 0;
+      let pitch = 0;
+      const keys = {};
+      let isPointerLocked = false;
+      let isDragging = false;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+
+      function applyCameraRotation() {
+        const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(euler);
+      }
+      applyCameraRotation();
+
+      renderer.domElement.addEventListener('click', () => {
+        if (!document.getElementById('help-modal').classList.contains('hidden')) return;
+        if (isPointerLocked && currentTarget) {
+          triggerInteraction(currentTarget);
+          return;
+        }
+        if (renderer.domElement.requestPointerLock) {
+          try {
+            renderer.domElement.requestPointerLock();
+          } catch (e) {}
+        }
+      });
+
+      document.addEventListener('pointerlockchange', () => {
+        isPointerLocked = document.pointerLockElement === renderer.domElement;
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (isPointerLocked) {
+          yaw -= e.movementX * 0.0022;
+          pitch -= e.movementY * 0.0022;
+          pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+          applyCameraRotation();
+        } else if (isDragging) {
+          const dx = e.clientX - lastPointerX;
+          const dy = e.clientY - lastPointerY;
+          lastPointerX = e.clientX;
+          lastPointerY = e.clientY;
+          yaw -= dx * 0.004;
+          pitch -= dy * 0.004;
+          pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+          applyCameraRotation();
+        }
+      });
+
+      renderer.domElement.addEventListener('mousedown', (e) => {
+        if (!isPointerLocked) {
+          isDragging = true;
+          lastPointerX = e.clientX;
+          lastPointerY = e.clientY;
+        }
+      });
+      window.addEventListener('mouseup', () => { isDragging = false; });
+
+      let touchLookId = null;
+      let touchStartPos = { x: 0, y: 0, time: 0 };
+      const tapRaycaster = new THREE.Raycaster();
+      tapRaycaster.far = 9.0;
+
+      renderer.domElement.addEventListener('touchstart', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (touchLookId === null) {
+            touchLookId = t.identifier;
+            isDragging = true;
+            lastPointerX = t.clientX;
+            lastPointerY = t.clientY;
+            touchStartPos = { x: t.clientX, y: t.clientY, time: performance.now() };
+          }
+        }
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('touchmove', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === touchLookId && isDragging) {
+            const dx = t.clientX - lastPointerX;
+            const dy = t.clientY - lastPointerY;
+            lastPointerX = t.clientX;
+            lastPointerY = t.clientY;
+            yaw -= dx * 0.0055;
+            pitch -= dy * 0.0055;
+            pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+            applyCameraRotation();
+          }
+        }
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('touchend', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === touchLookId) {
+            const dist = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
+            const elapsedTap = performance.now() - touchStartPos.time;
+            if (dist < 10 && elapsedTap < 280) {
+              const ndc = new THREE.Vector2(
+                (t.clientX / window.innerWidth) * 2 - 1,
+                -(t.clientY / window.innerHeight) * 2 + 1
+              );
+              tapRaycaster.setFromCamera(ndc, camera);
+              const hits = tapRaycaster.intersectObjects(interactMeshes, false);
+              if (hits.length > 0) {
+                const found = interactables.find((item) => item.mesh === hits[0].object);
+                if (found) triggerInteraction(found);
+              }
+            }
+            touchLookId = null;
+            isDragging = false;
+          }
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'KeyE' && currentTarget) {
+          triggerInteraction(currentTarget);
+        }
+      });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      // Virtual Analog Joystick Logic
+      const joyZone = document.getElementById('joystick-zone');
+      const joyKnob = document.getElementById('joystick-knob');
+      let joyTouchId = null;
+      const joyInput = { x: 0, y: 0 };
+      const maxJoyR = 36;
+
+      function updateJoystick(clientX, clientY) {
+        const rect = joyZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const d = Math.hypot(dx, dy);
+        if (d > maxJoyR) {
+          dx = (dx / d) * maxJoyR;
+          dy = (dy / d) * maxJoyR;
+        }
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joyInput.x = dx / maxJoyR;
+        joyInput.y = dy / maxJoyR;
+      }
+
+      joyZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (joyTouchId === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          joyTouchId = t.identifier;
+          updateJoystick(t.clientX, t.clientY);
+        }
+      }, { passive: false });
+
+      joyZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === joyTouchId) {
+            updateJoystick(t.clientX, t.clientY);
+          }
+        }
+      }, { passive: false });
+
+      function resetJoystick(e) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === joyTouchId) {
+            joyTouchId = null;
+            joyInput.x = 0;
+            joyInput.y = 0;
+            joyKnob.style.transform = 'translate(0px, 0px)';
+          }
+        }
+      }
+      joyZone.addEventListener('touchend', resetJoystick);
+      joyZone.addEventListener('touchcancel', resetJoystick);
+
+      function checkCollision(nx, nz) {
+        const r = 0.45;
+        if (nx < -38 || nx > 38 || nz < -32 || nz > 44) return true;
+        for (let i = 0; i < colliders.length; i++) {
+          const c = colliders[i];
+          if (!c.active) continue;
+          if (nx + r > c.minX && nx - r < c.maxX && nz + r > c.minZ && nz - r < c.maxZ) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      const raycaster = new THREE.Raycaster();
+      raycaster.far = 6.5;
+      const interactPrompt = document.getElementById('interact-prompt');
+      const interactText = document.getElementById('interact-text');
+      const crosshair = document.getElementById('crosshair');
+      const infoCard = document.getElementById('info-card');
+      const infoTitle = document.getElementById('info-title');
+      const infoDesc = document.getElementById('info-desc');
+      let currentTarget = null;
+      const animatedDoors = [];
+
+      interactables.forEach((item) => {
+        if (item.doorData) animatedDoors.push(item.doorData);
+      });
+
+      function triggerInteraction(target) {
+        if (!target) return;
+        if (target.type === 'door') {
+          const d = target.doorData;
+          d.isOpen = !d.isOpen;
+          d.targetAngle = d.isOpen ? -Math.PI * 0.48 : 0;
+          d.collider.active = !d.isOpen;
+          playDoorSound(d.isOpen);
+          infoTitle.textContent = d.title;
+          infoDesc.textContent = d.isOpen ? `تم فتح الباب — ${d.desc}` : `تم إغلاق ${d.title}.`;
+          infoCard.classList.remove('hidden');
+        } else if (target.type === 'lamp') {
+          target.isOn = !target.isOn;
+          target.lamp.intensity = target.isOn ? 1.25 : 0;
+          infoTitle.textContent = target.title;
+          infoDesc.textContent = target.isOn ? `تم إشعال ${target.title}.` : `تم إطفاء ${target.title}.`;
+          infoCard.classList.remove('hidden');
+        } else if (target.type === 'info') {
+          if (target.mesh === basinBase) {
+            fountainFlowing = !fountainFlowing;
+            waterMesh.visible = fountainFlowing;
+            jetDrops.forEach((d) => { d.visible = fountainFlowing; });
+          }
+          infoTitle.textContent = target.title;
+          infoDesc.textContent = target.desc;
+          infoCard.classList.remove('hidden');
+        }
+      }
+
+      document.getElementById('interact-action-btn').addEventListener('click', () => {
+        if (currentTarget) triggerInteraction(currentTarget);
+      });
+      document.getElementById('info-close').addEventListener('click', () => {
+        infoCard.classList.add('hidden');
+      });
+
+      document.getElementById('sun-slider').addEventListener('input', (e) => {
+        updateSunFromSlider(Number(e.target.value));
+      });
+
+      const teleports = {
+        courtyard: { pos: [0, PLAYER_HEIGHT, 12.5], yaw: 0 },
+        prayerhall: { pos: [0, PLAYER_HEIGHT, -20.5], yaw: Math.PI },
+        souq: { pos: [0, PLAYER_HEIGHT, 24], yaw: Math.PI },
+        alley: { pos: [-19, PLAYER_HEIGHT, -1], yaw: Math.PI / 2 },
+        house: { pos: [21.5, PLAYER_HEIGHT, -1], yaw: -Math.PI / 2 }
+      };
+
+      document.querySelectorAll('.tp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tp = teleports[btn.getAttribute('data-tp')];
+          if (!tp) return;
+          camera.position.set(tp.pos[0], tp.pos[1], tp.pos[2]);
+          yaw = tp.yaw;
+          pitch = 0;
+          applyCameraRotation();
+          updateLocationLabel();
+        });
+      });
+
+      const helpModal = document.getElementById('help-modal');
+      document.getElementById('help-btn').addEventListener('click', () => helpModal.classList.remove('hidden'));
+      document.getElementById('close-help-top').addEventListener('click', () => helpModal.classList.add('hidden'));
+      document.getElementById('start-explore-btn').addEventListener('click', () => {
+        helpModal.classList.add('hidden');
+        initAudio();
+      });
+
+      const locationLabel = document.getElementById('location-label');
+      function updateLocationLabel() {
+        const { x, z } = camera.position;
+        if (z < -17.2) locationLabel.textContent = 'داخل قاعة الصلاة (الحرم)';
+        else if (z > 16.8) locationLabel.textContent = 'السوق التقليدي المسقوف';
+        else if (x > 24.2) locationLabel.textContent = 'داخل دار التاجر';
+        else if (x > 16.5) locationLabel.textContent = 'الممر الشرقي نحو البيوت';
+        else if (x < -16.5) locationLabel.textContent = 'الزقاق الضيق الغربي';
+        else locationLabel.textContent = 'ساحة المسجد المركزية (الصحن)';
+      }
+
+      const clock = new THREE.Clock();
+      const interactMeshes = interactables.map((i) => i.mesh);
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.08);
+        const elapsed = clock.getElapsedTime();
+
+        const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const move = new THREE.Vector3();
+
+        if (keys['KeyW'] || keys['ArrowUp']) move.add(forward);
+        if (keys['KeyS'] || keys['ArrowDown']) move.sub(forward);
+        if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+        if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+        if (Math.abs(joyInput.y) > 0.08) move.addScaledVector(forward, -joyInput.y);
+        if (Math.abs(joyInput.x) > 0.08) move.addScaledVector(right, joyInput.x);
+
+        if (move.lengthSq() > 0) {
+          move.normalize().multiplyScalar(6.4 * dt);
+          const nx = camera.position.x + move.x;
+          const nz = camera.position.z + move.z;
+          if (!checkCollision(nx, camera.position.z)) camera.position.x = nx;
+          if (!checkCollision(camera.position.x, nz)) camera.position.z = nz;
+          updateLocationLabel();
+        }
+
+        if (audioEnabled && fountainGain) {
+          const dist = Math.hypot(camera.position.x, camera.position.z);
+          fountainGain.gain.value = Math.max(0.008, 0.06 - dist * 0.0018);
+        }
+
+        jetDrops.forEach((drop) => {
+          const t = (elapsed * drop.userData.speed + drop.userData.phase) % Math.PI;
+          const r = 0.25 + (t / Math.PI) * 1.45;
+          const y = 2.0 + Math.sin(t) * 1.15 - (t / Math.PI) * 1.25;
+          drop.position.set(
+            Math.cos(drop.userData.angle) * r,
+            Math.max(0.75, y),
+            Math.sin(drop.userData.angle) * r
+          );
+        });
+
+        animatedDoors.forEach((d) => {
+          d.currentAngle += (d.targetAngle - d.currentAngle) * Math.min(1, dt * 7);
+          d.hinge.rotation.y = d.currentAngle;
+        });
+
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const hits = raycaster.intersectObjects(interactMeshes, false);
+        if (hits.length > 0) {
+          const hitMesh = hits[0].object;
+          const found = interactables.find((i) => i.mesh === hitMesh);
+          if (found) {
+            currentTarget = found;
+            interactText.textContent = found.label;
+            interactPrompt.classList.remove('hidden');
+            crosshair.classList.add('active');
+          }
+        } else {
+          currentTarget = null;
+          interactPrompt.classList.add('hidden');
+          crosshair.classList.remove('active');
+        }
+
+        renderer.render(scene, camera);
+      }
+      animate();
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    })();
+  </script>
+</body>
+</html>
